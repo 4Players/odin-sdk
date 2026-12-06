@@ -780,7 +780,7 @@ The encryption system uses a master key derived from the password, then derives 
 
 ## Testing
 
-In addition to the latest binaries and C header files, this repository also contains a versatile test client (`odin_client`) along with a set of smaller samples (e.g. `odin_sockets` and `odin_positions`) in the `test` sub-directory. Please note, that the configure process will try to download, verify and extract dependencies (e.g. [miniaudio](https://miniaud.io)), which are specified in the `CMakeLists.txt` file. [miniaudio](https://miniaud.io) is used to provide basic audio capture and playback functionality in the test client.
+In addition to the latest binaries and C header files, this repository also contains a versatile test client (`odin_client`) along with a set of smaller samples (e.g. `odin_sockets`, `odin_positions` and `odin_stats`) in the `test` sub-directory. Please note, that the configure process will try to download, verify and extract dependencies (e.g. [miniaudio](https://miniaud.io)), which are specified in the `CMakeLists.txt` file. [miniaudio](https://miniaud.io) is used to provide basic audio capture and playback functionality in the test client.
 
 ### Configuring and Building
 
