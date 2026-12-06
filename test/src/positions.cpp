@@ -77,6 +77,12 @@ constexpr uint32_t TICK_MS = 20;
 constexpr uint32_t SAMPLES_PER_TICK = SAMPLE_RATE / 1000 * TICK_MS;
 
 /**
+ * The shifted number keys toggling the channels to listen to, in the order of
+ * the channels.
+ */
+constexpr char LISTEN_KEYS[] = "!@#$%^&*";
+
+/**
  * Global namespace for application-wide variables.
  */
 namespace global {
@@ -278,6 +284,8 @@ namespace tui {
 
 #if !defined(_WIN32)
 termios saved_termios;
+// whether stdin is a terminal that keys can be read from
+bool keyboard = false;
 #endif
 bool active = false;
 
@@ -287,7 +295,9 @@ void leave() {
   }
   active = false;
 #if !defined(_WIN32)
-  tcsetattr(STDIN_FILENO, TCSAFLUSH, &saved_termios);
+  if (keyboard) {
+    tcsetattr(STDIN_FILENO, TCSAFLUSH, &saved_termios);
+  }
 #endif
   std::cout << "\x1b[?25h\x1b[?1049l" << std::flush; // show cursor, restore
 }
@@ -299,12 +309,15 @@ void enter() {
   GetConsoleMode(console, &mode);
   SetConsoleMode(console, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
 #else
-  tcgetattr(STDIN_FILENO, &saved_termios);
-  termios raw = saved_termios;
-  raw.c_lflag &= ~static_cast<tcflag_t>(ECHO | ICANON);
-  raw.c_cc[VMIN] = 0;
-  raw.c_cc[VTIME] = 0;
-  tcsetattr(STDIN_FILENO, TCSAFLUSH, &raw);
+  // Keys are only read from a terminal, which can be told not to wait for
+  // input. With a pipe or a file as stdin, reading would block the audio.
+  if (isatty(STDIN_FILENO) && tcgetattr(STDIN_FILENO, &saved_termios) == 0) {
+    termios raw = saved_termios;
+    raw.c_lflag &= ~static_cast<tcflag_t>(ECHO | ICANON);
+    raw.c_cc[VMIN] = 0;
+    raw.c_cc[VTIME] = 0;
+    keyboard = tcsetattr(STDIN_FILENO, TCSAFLUSH, &raw) == 0;
+  }
 #endif
   std::cout << "\x1b[?1049h\x1b[?25l" << std::flush; // alt screen, hide cursor
   active = true;
@@ -340,7 +353,7 @@ char read_key() {
   return static_cast<char>(c);
 #else
   char c = 0;
-  if (read(STDIN_FILENO, &c, 1) != 1) {
+  if (!keyboard || read(STDIN_FILENO, &c, 1) != 1) {
     return 0;
   }
   if (c == '\x1b') { // translate arrow key escape sequences
@@ -632,8 +645,8 @@ int main(int argc, char *argv[]) {
             state.send_mask = 1ull << (key - '1'); // never send on nothing
           }
           apply_position(state);
-        } else if (const char *shifted = strchr("!@#$%^&*", key); shifted) {
-          state.listen_mask ^= 1ull << (shifted - "!@#$%^&*");
+        } else if (const char *shifted = strchr(LISTEN_KEYS, key); shifted) {
+          state.listen_mask ^= 1ull << (shifted - LISTEN_KEYS);
           apply_listen_mask(state);
         }
       }
@@ -712,6 +725,15 @@ int main(int argc, char *argv[]) {
     lock.unlock();
 
     std::this_thread::sleep_until(next_tick);
+
+    // After a stall, e.g. under load or when the machine was suspended, the
+    // ticks that were missed are left out. Catching up on them would send
+    // the audio in one burst and drain the decoders faster than they fill.
+    const auto tick_duration = std::chrono::milliseconds(TICK_MS);
+    const auto late = std::chrono::steady_clock::now() - next_tick;
+    if (const auto missed = late / tick_duration; missed > 0) {
+      next_tick += missed * tick_duration;
+    }
   }
 
   tui::leave();

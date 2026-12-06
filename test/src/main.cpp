@@ -342,6 +342,9 @@ State::State() {
       global::capture_devices.assign(capture_devices,
                                      capture_devices + capture_devices_count);
     }
+    // the device lists were copied; the context lives on the stack and some
+    // backends keep a thread running on it until it is released
+    ma_context_uninit(&context);
   }
 }
 
